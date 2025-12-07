@@ -69,6 +69,13 @@
 - [x] Add crawl progress tracking
 - [x] Handle duplicate content detection (headers/footers hashing)
 
+## Sitemap and Robots.txt Integration
+- [x] Create utility to fetch sitemap.xml from domain
+- [x] Create utility to fetch robots.txt from domain
+- [x] Add sitemap and robots.txt to Google Drive upload
+- [x] Handle missing sitemap/robots.txt gracefully
+- [x] Parse sitemap.xml to extract all URLs for comprehensive scraping
+
 ## Testing
 - [ ] Write vitest tests for scraper utilities
 - [ ] Write vitest tests for tRPC procedures

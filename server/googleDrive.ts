@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import { ScrapedData } from "./scraper";
+import { fetchSitemapAndRobots } from "./sitemapRobots";
 
 // Initialize Google Drive API with service account
 let driveInstance: ReturnType<typeof google.drive> | null = null;
@@ -147,6 +148,31 @@ export async function saveScrapedDataToDrive(parentFolderId: string, jobId: numb
     for (let i = 0; i < scrapedData.footers.length; i++) {
       const footerFileName = `footer_${i + 1}.html`;
       files[`footer_${i}`] = await uploadFile(footersFolderId, footerFileName, scrapedData.footers[i], "text/html");
+    }
+
+    // Fetch and upload sitemap.xml and robots.txt
+    const siteInfoFolderId = await createFolder(jobFolderId, "site-info");
+    try {
+      const sitemapRobots = await fetchSitemapAndRobots(scrapedData.metadata.url);
+
+      // Upload sitemap.xml if it exists
+      if (sitemapRobots.sitemap.exists && sitemapRobots.sitemap.content) {
+        files.sitemap = await uploadFile(siteInfoFolderId, "sitemap.xml", sitemapRobots.sitemap.content, "application/xml");
+        console.log(`[Google Drive] Uploaded sitemap.xml for job ${jobId}`);
+      } else {
+        console.warn(`[Google Drive] Sitemap.xml not found for job ${jobId}`);
+      }
+
+      // Upload robots.txt if it exists
+      if (sitemapRobots.robots.exists && sitemapRobots.robots.content) {
+        files.robots = await uploadFile(siteInfoFolderId, "robots.txt", sitemapRobots.robots.content, "text/plain");
+        console.log(`[Google Drive] Uploaded robots.txt for job ${jobId}`);
+      } else {
+        console.warn(`[Google Drive] robots.txt not found for job ${jobId}`);
+      }
+    } catch (siteInfoError) {
+      console.error(`[Google Drive] Failed to fetch sitemap/robots: ${siteInfoError instanceof Error ? siteInfoError.message : String(siteInfoError)}`);
+      // Continue without sitemap/robots - not critical
     }
 
     return {
