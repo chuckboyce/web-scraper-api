@@ -37,10 +37,18 @@
 - [x] Display extracted content (text, images, contact info, social media)
 - [x] Display unique headers and footers in separate tab
 
+## Google Sheets Integration
+- [x] Implement Google Sheets API integration
+- [x] Create function to append scraping results to sheet
+- [x] Update scraper router to log results to sheet
+- [x] Add sheet ID parameter to API request (optional)
+- [x] Handle sheet validation and error cases
+
 ## Testing
 - [ ] Write vitest tests for scraper utilities
 - [ ] Write vitest tests for tRPC procedures
 - [ ] Test API endpoints
+- [ ] Test Google Sheets integration
 
 ## Deployment
 - [ ] Save checkpoint with completed features

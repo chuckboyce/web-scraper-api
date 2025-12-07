@@ -18,6 +18,7 @@ import {
   updateScrapingJobStatus,
 } from "./db";
 import { validateFolderAccess, saveScrapedDataToDrive } from "./googleDrive";
+import { validateSheetAccess, appendScrapingResultsToSheet, updateScrapingResultsInSheet } from "./googleSheets";
 import { scrapeWebsite } from "./scraper";
 import { protectedProcedure, router } from "./_core/trpc";
 
@@ -30,6 +31,7 @@ export const scraperRouter = router({
       z.object({
         url: z.string().url("Invalid URL"),
         googleDriveFolderId: z.string().optional(),
+        googleSheetId: z.string().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -45,11 +47,22 @@ export const scraperRouter = router({
           }
         }
 
+        // Validate Google Sheet ID if provided
+        if (input.googleSheetId) {
+          const isValid = await validateSheetAccess(input.googleSheetId);
+          if (!isValid) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Invalid or inaccessible Google Sheet ID",
+            });
+          }
+        }
+
         // Create scraping job
         const jobId = await createScrapingJob(ctx.user.id, input.url);
 
         // Start scraping in background (fire and forget)
-        scrapeAndSave(jobId, input.url, input.googleDriveFolderId).catch((error) => {
+        scrapeAndSave(jobId, input.url, input.googleDriveFolderId, input.googleSheetId).catch((error) => {
           console.error(`Scraping failed for job ${jobId}:`, error);
           updateScrapingJobStatus(jobId, "failed", error instanceof Error ? error.message : String(error)).catch(console.error);
         });
@@ -177,6 +190,7 @@ export const scraperRouter = router({
       z.object({
         jobId: z.number(),
         googleDriveFolderId: z.string().optional(),
+        googleSheetId: z.string().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -209,11 +223,22 @@ export const scraperRouter = router({
           }
         }
 
+        // Validate Google Sheet ID if provided
+        if (input.googleSheetId) {
+          const isValid = await validateSheetAccess(input.googleSheetId);
+          if (!isValid) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Invalid or inaccessible Google Sheet ID",
+            });
+          }
+        }
+
         // Update status to pending
         await updateScrapingJobStatus(input.jobId, "pending");
 
         // Start scraping in background
-        scrapeAndSave(input.jobId, job.url, input.googleDriveFolderId).catch((error) => {
+        scrapeAndSave(input.jobId, job.url, input.googleDriveFolderId, input.googleSheetId).catch((error) => {
           console.error(`Rescraping failed for job ${input.jobId}:`, error);
           updateScrapingJobStatus(input.jobId, "failed", error instanceof Error ? error.message : String(error)).catch(console.error);
         });
@@ -233,15 +258,21 @@ export const scraperRouter = router({
 });
 
 /**
- * Background scraping function
+ * Background scraping function with Google Sheets logging
  */
-async function scrapeAndSave(jobId: number, url: string, googleDriveFolderId?: string) {
+async function scrapeAndSave(jobId: number, url: string, googleDriveFolderId?: string, googleSheetId?: string) {
+  const createdDate = new Date();
+  let completedDate: Date | null = null;
+  let errorMessage: string | null = null;
+  let scrapedData: any = null;
+  let driveFolderId: string | null = null;
+
   try {
     // Update status to scraping
     await updateScrapingJobStatus(jobId, "scraping");
 
     // Scrape the website
-    const scrapedData = await scrapeWebsite(url);
+    scrapedData = await scrapeWebsite(url);
 
     // Save to database
     await createScrapedContent(jobId, scrapedData.textContent, JSON.stringify(scrapedData.metadata));
@@ -277,12 +308,53 @@ async function scrapeAndSave(jobId: number, url: string, googleDriveFolderId?: s
 
     // Save to Google Drive if folder ID provided
     if (googleDriveFolderId) {
-      await saveScrapedDataToDrive(googleDriveFolderId, jobId, scrapedData);
+      const result = await saveScrapedDataToDrive(googleDriveFolderId, jobId, scrapedData);
+      driveFolderId = result.folderId;
     }
 
     // Update status to completed
     await updateScrapingJobStatus(jobId, "completed");
+    completedDate = new Date();
   } catch (error) {
+    errorMessage = error instanceof Error ? error.message : String(error);
     throw error;
+  } finally {
+    // Log to Google Sheet if sheet ID provided
+    if (googleSheetId) {
+      try {
+        const job = await getScrapingJobById(jobId);
+        if (job) {
+          // Check if this is an update (rescrape) or new entry
+          const existingContent = await getScrapedContentByJobId(jobId);
+          if (existingContent && completedDate) {
+            // Update existing row (rescrape case)
+            await updateScrapingResultsInSheet(
+              googleSheetId,
+              jobId,
+              job.status,
+              completedDate,
+              scrapedData,
+              errorMessage
+            );
+          } else if (!existingContent || !completedDate) {
+            // Append new row (first scrape)
+            await appendScrapingResultsToSheet(
+              googleSheetId,
+              jobId,
+              url,
+              job.status,
+              createdDate,
+              completedDate,
+              scrapedData,
+              driveFolderId,
+              errorMessage
+            );
+          }
+        }
+      } catch (sheetError) {
+        console.error(`Failed to log to Google Sheet: ${sheetError instanceof Error ? sheetError.message : String(sheetError)}`);
+        // Don't throw - sheet logging is optional
+      }
+    }
   }
 }
