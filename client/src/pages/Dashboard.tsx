@@ -5,21 +5,57 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { Loader2, Trash2, RotateCw, Eye } from "lucide-react";
+import { getLoginUrl } from "@/const";
 
 export default function Dashboard() {
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
   const [location, setLocation] = useLocation();
   const [url, setUrl] = useState("");
   const [googleDriveFolderId, setGoogleDriveFolderId] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteJobId, setDeleteJobId] = useState<number | null>(null);
 
-  const { data: jobs, isLoading, refetch } = trpc.scraper.listJobs.useQuery();
+  // Only fetch jobs if user is authenticated
+  const { data: jobs, isLoading, refetch } = trpc.scraper.listJobs.useQuery(undefined, {
+    enabled: isAuthenticated,
+  });
   const submitScrapeMutation = trpc.scraper.submitScrape.useMutation();
   const deleteJobMutation = trpc.scraper.deleteJob.useMutation();
+
+  // Redirect to login if not authenticated
+  if (!authLoading && !isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-6 flex items-center justify-center">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle>Authentication Required</CardTitle>
+            <CardDescription>You need to log in to access the dashboard</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              onClick={() => (window.location.href = getLoginUrl())}
+              className="w-full"
+            >
+              Sign In
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-6 flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const handleSubmitScrape = async () => {
     if (!url.trim()) {
@@ -78,6 +114,7 @@ export default function Dashboard() {
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Web Scraper Dashboard</h1>
           <p className="text-gray-600 mt-2">Manage and track your web scraping jobs</p>
+          {user && <p className="text-sm text-gray-500 mt-1">Logged in as {user.email}</p>}
         </div>
 
         {/* Submit Scrape Form */}
