@@ -76,6 +76,12 @@
 - [x] Handle missing sitemap/robots.txt gracefully
 - [x] Parse sitemap.xml to extract all URLs for comprehensive scraping
 
+## Google Auth Unification
+- [x] Create unified Google Auth instance with both scopes
+- [x] Refactor googleDrive.ts to use unified auth
+- [x] Refactor googleSheets.ts to use unified auth
+- [x] Update server startup to initialize unified auth
+
 ## Testing
 - [ ] Write vitest tests for scraper utilities
 - [ ] Write vitest tests for tRPC procedures

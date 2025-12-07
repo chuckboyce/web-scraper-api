@@ -7,6 +7,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { initializeGoogleAuth } from "../googleAuth";
 import { initializeGoogleDrive } from "../googleDrive";
 import { initializeGoogleSheets } from "../googleSheets";
 
@@ -34,9 +35,12 @@ async function startServer() {
   const serviceAccountJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
   if (serviceAccountJson) {
     try {
-      initializeGoogleDrive(serviceAccountJson);
-      initializeGoogleSheets(serviceAccountJson);
-      console.log("[Google APIs] Successfully initialized Google Drive and Sheets");
+      // Initialize unified Google Auth with both Drive and Sheets scopes
+      initializeGoogleAuth(serviceAccountJson);
+      // Initialize Drive and Sheets using the unified auth
+      initializeGoogleDrive();
+      initializeGoogleSheets();
+      console.log("[Google APIs] Successfully initialized Google Drive and Sheets with unified auth");
     } catch (error) {
       console.warn("[Google APIs] Failed to initialize:", error instanceof Error ? error.message : String(error));
     }

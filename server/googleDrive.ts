@@ -1,23 +1,19 @@
 import { google } from "googleapis";
 import { ScrapedData } from "./scraper";
 import { fetchSitemapAndRobots } from "./sitemapRobots";
+import { getGoogleAuth } from "./googleAuth";
 
 // Initialize Google Drive API with service account
 let driveInstance: ReturnType<typeof google.drive> | null = null;
 
 /**
- * Initialize Google Drive API with service account credentials
+ * Initialize Google Drive API using unified auth
  */
-export function initializeGoogleDrive(serviceAccountJson: string) {
+export function initializeGoogleDrive() {
   try {
-    const credentials = JSON.parse(serviceAccountJson);
-
-    const auth = new google.auth.GoogleAuth({
-      credentials,
-      scopes: ["https://www.googleapis.com/auth/drive"],
-    });
-
+    const auth = getGoogleAuth();
     driveInstance = google.drive({ version: "v3", auth });
+    console.log("[Google Drive] Initialized successfully");
   } catch (error) {
     throw new Error(`Failed to initialize Google Drive: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -79,27 +75,47 @@ async function uploadFile(parentFolderId: string, fileName: string, content: str
   const response = await driveInstance.files.create({
     requestBody: {
       name: fileName,
-      parents: [parentFolderId],
       mimeType,
+      parents: [parentFolderId],
     },
     media: {
       mimeType,
       body: content,
     },
-    fields: "id",
+    fields: "id, webViewLink",
   });
 
   if (!response.data.id) {
     throw new Error("Failed to upload file");
   }
 
-  return response.data.id;
+  return response.data.webViewLink || response.data.id;
 }
 
 /**
- * Save scraped data to Google Drive
+ * Get folder link from folder ID
  */
-export async function saveScrapedDataToDrive(parentFolderId: string, jobId: number, scrapedData: ScrapedData): Promise<{ folderId: string; files: Record<string, string> }> {
+async function getFolderLink(folderId: string): Promise<string> {
+  if (!driveInstance) {
+    throw new Error("Google Drive not initialized");
+  }
+
+  try {
+    const response = await driveInstance.files.get({
+      fileId: folderId,
+      fields: "webViewLink",
+    });
+
+    return response.data.webViewLink || `https://drive.google.com/drive/folders/${folderId}`;
+  } catch (error) {
+    return `https://drive.google.com/drive/folders/${folderId}`;
+  }
+}
+
+/**
+ * Save scraped data to Google Drive with organized folder structure
+ */
+export async function saveScrapedDataToDrive(parentFolderId: string, jobId: number, scrapedData: ScrapedData): Promise<{ folderId: string; files: Record<string, string>; folderLink: string }> {
   if (!driveInstance) {
     throw new Error("Google Drive not initialized");
   }
@@ -175,9 +191,13 @@ export async function saveScrapedDataToDrive(parentFolderId: string, jobId: numb
       // Continue without sitemap/robots - not critical
     }
 
+    // Get folder link
+    const folderLink = await getFolderLink(jobFolderId);
+
     return {
       folderId: jobFolderId,
       files,
+      folderLink,
     };
   } catch (error) {
     throw new Error(`Failed to save scraped data to Google Drive: ${error instanceof Error ? error.message : String(error)}`);
