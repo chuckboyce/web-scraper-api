@@ -116,3 +116,21 @@ export const socialMediaLinks = mysqlTable("social_media_links", {
 
 export type SocialMediaLink = typeof socialMediaLinks.$inferSelect;
 export type InsertSocialMediaLink = typeof socialMediaLinks.$inferInsert;
+
+/**
+ * API Keys table for external application authentication
+ */
+export const apiKeys = mysqlTable("api_keys", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  key: varchar("key", { length: 255 }).notNull().unique(),
+  name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  isActive: int("isActive").default(1).notNull(),
+  lastUsedAt: timestamp("lastUsedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  expiresAt: timestamp("expiresAt"),
+});
+
+export type ApiKey = typeof apiKeys.$inferSelect;
+export type InsertApiKey = typeof apiKeys.$inferInsert;

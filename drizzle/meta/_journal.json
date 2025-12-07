@@ -15,6 +15,13 @@
       "when": 1765119416096,
       "tag": "0001_rich_scalphunter",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1765123165171,
+      "tag": "0002_burly_madripoor",
+      "breakpoints": true
     }
   ]
 }

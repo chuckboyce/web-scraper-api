@@ -81,30 +81,26 @@ async function ensureHeaderRow(spreadsheetId: string, sheetName: string = "Scrap
     // Check if header row exists
     const values = await sheetsInstance.spreadsheets.values.get({
       spreadsheetId,
-      range: `${sheetName}!A1:L1`,
+      range: `${sheetName}!A1:H1`,
     });
 
     const headerRow = values.data.values?.[0];
     const expectedHeaders = [
-      "Job ID",
+      "Business Name",
       "URL",
       "Status",
-      "Created Date",
-      "Completed Date",
-      "Contact Email",
-      "Contact Phone",
-      "Contact Address",
-      "Images Count",
-      "Social Media Links",
-      "Google Drive Folder",
-      "Error Message",
+      "GBP Status",
+      "Owner Name",
+      "Owner Email",
+      "Folder Link",
+      "Socials",
     ];
 
     // If header row doesn't exist or is incomplete, write it
     if (!headerRow || headerRow.length === 0) {
       await sheetsInstance.spreadsheets.values.update({
         spreadsheetId,
-        range: `${sheetName}!A1:L1`,
+        range: `${sheetName}!A1:H1`,
         valueInputOption: "RAW",
         requestBody: {
           values: [expectedHeaders],
@@ -117,18 +113,50 @@ async function ensureHeaderRow(spreadsheetId: string, sheetName: string = "Scrap
 }
 
 /**
- * Append scraping results to Google Sheet
+ * Extract business name from scraped data
+ */
+function extractBusinessName(url: string, scrapedData: ScrapedData | null): string {
+  if (!scrapedData) return "";
+
+  // Try to extract from metadata if available
+  if (scrapedData.metadata?.title) {
+    return scrapedData.metadata.title;
+  }
+
+  // Try to extract from contact info
+  if (scrapedData.contactInfo?.contactNames?.[0]) {
+    return scrapedData.contactInfo.contactNames[0];
+  }
+
+  // Fallback to domain name from URL
+  try {
+    const urlObj = new URL(url);
+    return urlObj.hostname.replace("www.", "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Format social media links for the Socials column
+ */
+function formatSocialLinks(socialMedia: ScrapedData["socialMedia"]): string {
+  if (!socialMedia || socialMedia.length === 0) {
+    return "";
+  }
+
+  return socialMedia.map((sm) => `${sm.platform}: ${sm.url}`).join(" | ");
+}
+
+/**
+ * Append scraping results to Google Sheet with custom structure
  */
 export async function appendScrapingResultsToSheet(
   spreadsheetId: string,
-  jobId: number,
   url: string,
-  status: string,
-  createdDate: Date,
-  completedDate: Date | null,
+  status: "SCRAPING_COMPLETED" | "SCRAPING_FAILED",
   scrapedData: ScrapedData | null,
-  googleDriveFolderId: string | null,
-  errorMessage: string | null,
+  googleDriveFolderLink: string | null,
   sheetName: string = "Scraping Results"
 ): Promise<void> {
   if (!sheetsInstance) {
@@ -139,32 +167,28 @@ export async function appendScrapingResultsToSheet(
     // Ensure header row exists
     await ensureHeaderRow(spreadsheetId, sheetName);
 
-    // Prepare row data
-    const contactEmail = scrapedData?.contactInfo?.emails?.[0] || "";
-    const contactPhone = scrapedData?.contactInfo?.phones?.[0] || "";
-    const contactAddress = scrapedData?.contactInfo?.addresses?.[0] || "";
-    const imagesCount = scrapedData?.images?.length || 0;
-    const socialMediaLinks = scrapedData?.socialMedia?.map((sm) => `${sm.platform}: ${sm.url}`).join("; ") || "";
+    // Extract data for each column
+    const businessName = extractBusinessName(url, scrapedData);
+    const ownerName = scrapedData?.contactInfo?.contactNames?.[0] || "";
+    const ownerEmail = scrapedData?.contactInfo?.emails?.[0] || "";
+    const socials = formatSocialLinks(scrapedData?.socialMedia || []);
+    const folderLink = googleDriveFolderLink || "";
 
     const row = [
-      jobId,
+      businessName,
       url,
       status,
-      createdDate.toISOString(),
-      completedDate ? completedDate.toISOString() : "",
-      contactEmail,
-      contactPhone,
-      contactAddress,
-      imagesCount,
-      socialMediaLinks,
-      googleDriveFolderId || "",
-      errorMessage || "",
+      "", // GBP Status - left empty for manual entry
+      ownerName,
+      ownerEmail,
+      folderLink,
+      socials,
     ];
 
     // Append row to sheet
     await sheetsInstance.spreadsheets.values.append({
       spreadsheetId,
-      range: `${sheetName}!A:L`,
+      range: `${sheetName}!A:H`,
       valueInputOption: "RAW",
       requestBody: {
         values: [row],
@@ -180,11 +204,10 @@ export async function appendScrapingResultsToSheet(
  */
 export async function updateScrapingResultsInSheet(
   spreadsheetId: string,
-  jobId: number,
-  status: string,
-  completedDate: Date | null,
+  url: string,
+  status: "SCRAPING_COMPLETED" | "SCRAPING_FAILED",
   scrapedData: ScrapedData | null,
-  errorMessage: string | null,
+  googleDriveFolderLink: string | null,
   sheetName: string = "Scraping Results"
 ): Promise<void> {
   if (!sheetsInstance) {
@@ -192,52 +215,50 @@ export async function updateScrapingResultsInSheet(
   }
 
   try {
-    // Get all rows to find the one with matching jobId
+    // Get all rows to find the one with matching URL
     const values = await sheetsInstance.spreadsheets.values.get({
       spreadsheetId,
-      range: `${sheetName}!A:A`,
+      range: `${sheetName}!B:B`,
     });
 
     const rows = values.data.values || [];
     let rowIndex = -1;
 
     for (let i = 1; i < rows.length; i++) {
-      if (parseInt(rows[i]?.[0]) === jobId) {
+      if (rows[i]?.[0] === url) {
         rowIndex = i + 1; // Google Sheets is 1-indexed
         break;
       }
     }
 
     if (rowIndex === -1) {
-      throw new Error(`Job ID ${jobId} not found in sheet`);
+      // If URL not found, append as new row instead
+      await appendScrapingResultsToSheet(spreadsheetId, url, status, scrapedData, googleDriveFolderLink, sheetName);
+      return;
     }
 
     // Prepare updated row data
-    const contactEmail = scrapedData?.contactInfo?.emails?.[0] || "";
-    const contactPhone = scrapedData?.contactInfo?.phones?.[0] || "";
-    const contactAddress = scrapedData?.contactInfo?.addresses?.[0] || "";
-    const imagesCount = scrapedData?.images?.length || 0;
-    const socialMediaLinks = scrapedData?.socialMedia?.map((sm) => `${sm.platform}: ${sm.url}`).join("; ") || "";
+    const businessName = extractBusinessName(url, scrapedData);
+    const ownerName = scrapedData?.contactInfo?.contactNames?.[0] || "";
+    const ownerEmail = scrapedData?.contactInfo?.emails?.[0] || "";
+    const socials = formatSocialLinks(scrapedData?.socialMedia || []);
+    const folderLink = googleDriveFolderLink || "";
 
     const updatedRow = [
-      jobId,
-      "", // URL (don't update)
+      businessName,
+      url,
       status,
-      "", // Created Date (don't update)
-      completedDate ? completedDate.toISOString() : "",
-      contactEmail,
-      contactPhone,
-      contactAddress,
-      imagesCount,
-      socialMediaLinks,
-      "", // Google Drive Folder (don't update)
-      errorMessage || "",
+      "", // GBP Status - preserve existing value
+      ownerName,
+      ownerEmail,
+      folderLink,
+      socials,
     ];
 
     // Update the row
     await sheetsInstance.spreadsheets.values.update({
       spreadsheetId,
-      range: `${sheetName}!A${rowIndex}:L${rowIndex}`,
+      range: `${sheetName}!A${rowIndex}:H${rowIndex}`,
       valueInputOption: "RAW",
       requestBody: {
         values: [updatedRow],

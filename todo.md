@@ -45,12 +45,27 @@
 - [x] Handle sheet validation and error cases
 - [x] Initialize Google APIs on server startup with service account
 - [x] Use default GOOGLE_SHEET_ID from environment secrets
+- [ ] Update sheet structure to match custom columns (Business Name, URL, Status, GBP Status, Owner Name, Owner Email, Folder Link, Socials)
+- [ ] Update Status field with SCRAPING_COMPLETED or SCRAPING_FAILED
+- [ ] Extract and populate Business Name from scraped data
+- [ ] Extract and populate Owner Name and Email from contact info
+- [ ] Format social media links for Socials column
+- [ ] Handle Folder Link from Google Drive upload
+
+## API Key Authentication
+- [x] Add api_keys table to database schema
+- [x] Create API key generation utility
+- [x] Create API key validation middleware
+- [x] Create public procedures that accept API key authentication
+- [x] Add endpoints to generate/revoke API keys
+- [x] Document API key usage
 
 ## Testing
 - [ ] Write vitest tests for scraper utilities
 - [ ] Write vitest tests for tRPC procedures
 - [ ] Test API endpoints
 - [ ] Test Google Sheets integration
+- [ ] Test API key authentication
 
 ## Deployment
 - [ ] Save checkpoint with completed features

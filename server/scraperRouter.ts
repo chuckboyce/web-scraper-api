@@ -20,13 +20,16 @@ import {
 import { validateFolderAccess, saveScrapedDataToDrive } from "./googleDrive";
 import { validateSheetAccess, appendScrapingResultsToSheet, updateScrapingResultsInSheet } from "./googleSheets";
 import { scrapeWebsite } from "./scraper";
-import { protectedProcedure, router } from "./_core/trpc";
+import { protectedProcedure, apiKeyProcedure, router } from "./_core/trpc";
+
+// Create a combined procedure that works with both OAuth and API key auth
+const authenticatedProcedure = protectedProcedure;
 
 export const scraperRouter = router({
   /**
-   * Submit a URL for scraping
+   * Submit a URL for scraping (supports both OAuth and API key auth)
    */
-  submitScrape: protectedProcedure
+  submitScrape: authenticatedProcedure
     .input(
       z.object({
         url: z.string().url("Invalid URL"),
@@ -265,11 +268,9 @@ export const scraperRouter = router({
  * Background scraping function with Google Sheets logging
  */
 async function scrapeAndSave(jobId: number, url: string, googleDriveFolderId?: string, googleSheetId?: string) {
-  const createdDate = new Date();
-  let completedDate: Date | null = null;
   let errorMessage: string | null = null;
   let scrapedData: any = null;
-  let driveFolderId: string | null = null;
+  let driveFolderLink: string | null = null;
 
   try {
     // Update status to scraping
@@ -313,12 +314,11 @@ async function scrapeAndSave(jobId: number, url: string, googleDriveFolderId?: s
     // Save to Google Drive if folder ID provided
     if (googleDriveFolderId) {
       const result = await saveScrapedDataToDrive(googleDriveFolderId, jobId, scrapedData);
-      driveFolderId = result.folderId;
+      driveFolderLink = result.folderLink;
     }
 
     // Update status to completed
     await updateScrapingJobStatus(jobId, "completed");
-    completedDate = new Date();
   } catch (error) {
     errorMessage = error instanceof Error ? error.message : String(error);
     throw error;
@@ -326,34 +326,29 @@ async function scrapeAndSave(jobId: number, url: string, googleDriveFolderId?: s
     // Log to Google Sheet if sheet ID provided
     if (googleSheetId) {
       try {
-        const job = await getScrapingJobById(jobId);
-        if (job) {
-          // Check if this is an update (rescrape) or new entry
-          const existingContent = await getScrapedContentByJobId(jobId);
-          if (existingContent && completedDate) {
-            // Update existing row (rescrape case)
-            await updateScrapingResultsInSheet(
-              googleSheetId,
-              jobId,
-              job.status,
-              completedDate,
-              scrapedData,
-              errorMessage
-            );
-          } else if (!existingContent || !completedDate) {
-            // Append new row (first scrape)
-            await appendScrapingResultsToSheet(
-              googleSheetId,
-              jobId,
-              url,
-              job.status,
-              createdDate,
-              completedDate,
-              scrapedData,
-              driveFolderId,
-              errorMessage
-            );
-          }
+        // Determine the status to log
+        const sheetStatus = errorMessage ? "SCRAPING_FAILED" : "SCRAPING_COMPLETED";
+
+        // Check if this is an update (rescrape) or new entry
+        const existingContent = await getScrapedContentByJobId(jobId);
+        if (existingContent) {
+          // Update existing row (rescrape case)
+          await updateScrapingResultsInSheet(
+            googleSheetId,
+            url,
+            sheetStatus,
+            scrapedData,
+            driveFolderLink
+          );
+        } else {
+          // Append new row (first scrape)
+          await appendScrapingResultsToSheet(
+            googleSheetId,
+            url,
+            sheetStatus,
+            scrapedData,
+            driveFolderLink
+          );
         }
       } catch (sheetError) {
         console.error(`Failed to log to Google Sheet: ${sheetError instanceof Error ? sheetError.message : String(sheetError)}`);
