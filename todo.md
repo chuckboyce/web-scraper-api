@@ -60,12 +60,21 @@
 - [x] Update scraperRouter to support shared secret
 - [x] Document shared secret usage
 
+## Multi-Page Scraping
+- [x] Create link discovery utility to find internal links
+- [x] Create page crawler that follows links within same domain
+- [x] Add maxPages parameter to control crawl depth
+- [x] Aggregate results from multiple pages
+- [x] Store page-level metadata (URL, page title, crawl order)
+- [x] Add crawl progress tracking
+- [x] Handle duplicate content detection (headers/footers hashing)
+
 ## Testing
 - [ ] Write vitest tests for scraper utilities
 - [ ] Write vitest tests for tRPC procedures
 - [ ] Test API endpoints
 - [ ] Test Google Sheets integration
-- [ ] Test API key authentication
+- [ ] Test multi-page scraping functionality
 
 ## Deployment
 - [ ] Save checkpoint with completed features

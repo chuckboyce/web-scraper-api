@@ -20,6 +20,7 @@ import {
 import { validateFolderAccess, saveScrapedDataToDrive } from "./googleDrive";
 import { validateSheetAccess, appendScrapingResultsToSheet, updateScrapingResultsInSheet } from "./googleSheets";
 import { scrapeWebsite } from "./scraper";
+import { scrapeMultiplePages } from "./multiPageScraper";
 import { protectedProcedure, sharedSecretProcedure, router } from "./_core/trpc";
 
 export const scraperRouter = router({
@@ -78,6 +79,66 @@ export const scraperRouter = router({
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: error instanceof Error ? error.message : "Failed to submit scraping job",
+        });
+      }
+    }),
+
+  /**
+   * Submit multiple pages from the same domain for scraping
+   */
+  submitMultiPageScrape: protectedProcedure
+    .input(
+      z.object({
+        url: z.string().url("Invalid URL"),
+        maxPages: z.number().int().min(1).max(50).default(5),
+        googleDriveFolderId: z.string().optional(),
+        googleSheetId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      // Use default sheet ID from environment if not provided
+      const googleSheetId = input.googleSheetId || process.env.GOOGLE_SHEET_ID;
+      try {
+        // Validate Google Drive folder ID if provided
+        if (input.googleDriveFolderId) {
+          const isValid = await validateFolderAccess(input.googleDriveFolderId);
+          if (!isValid) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Invalid or inaccessible Google Drive folder ID",
+            });
+          }
+        }
+
+        // Validate Google Sheet ID if provided
+        if (googleSheetId) {
+          const isValid = await validateSheetAccess(googleSheetId);
+          if (!isValid) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Invalid or inaccessible Google Sheet ID",
+            });
+          }
+        }
+
+        // Create scraping job
+        const jobId = await createScrapingJob(ctx.user.id, input.url);
+
+        // Start multi-page scraping in background (fire and forget)
+        scrapeMultiPageAndSave(jobId, input.url, input.maxPages, input.googleDriveFolderId, googleSheetId).catch((error) => {
+          console.error(`Multi-page scraping failed for job ${jobId}:`, error);
+          updateScrapingJobStatus(jobId, "failed", error instanceof Error ? error.message : String(error)).catch(console.error);
+        });
+
+        return {
+          jobId,
+          status: "pending",
+          message: `Multi-page scraping job submitted successfully (max ${input.maxPages} pages)`,
+        };
+      } catch (error) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: error instanceof Error ? error.message : "Failed to submit multi-page scraping job",
         });
       }
     }),
@@ -342,6 +403,103 @@ async function scrapeAndSave(jobId: number, url: string, googleDriveFolderId?: s
           await appendScrapingResultsToSheet(
             googleSheetId,
             url,
+            sheetStatus,
+            scrapedData,
+            driveFolderLink
+          );
+        }
+      } catch (sheetError) {
+        console.error(`Failed to log to Google Sheet: ${sheetError instanceof Error ? sheetError.message : String(sheetError)}`);
+        // Don't throw - sheet logging is optional
+      }
+    }
+  }
+}
+
+/**
+ * Background multi-page scraping function with Google Sheets logging
+ */
+async function scrapeMultiPageAndSave(jobId: number, startUrl: string, maxPages: number, googleDriveFolderId?: string, googleSheetId?: string) {
+  let errorMessage: string | null = null;
+  let scrapedData: any = null;
+  let driveFolderLink: string | null = null;
+
+  try {
+    // Update status to scraping
+    await updateScrapingJobStatus(jobId, "scraping");
+
+    // Scrape multiple pages
+    const multiPageData = await scrapeMultiplePages(startUrl, maxPages);
+
+    // Use aggregated data for database storage
+    scrapedData = multiPageData.aggregated;
+
+    // Save to database
+    await createScrapedContent(jobId, scrapedData.textContent, JSON.stringify(scrapedData.metadata));
+
+    // Save images
+    for (const image of scrapedData.images) {
+      await createScrapedImage(jobId, image.url, image.localPath, image.altText);
+    }
+
+    // Save contact info
+    if (scrapedData.contactInfo.emails.length > 0 || scrapedData.contactInfo.phones.length > 0 || scrapedData.contactInfo.addresses.length > 0) {
+      await createContactInfo(jobId, {
+        email: scrapedData.contactInfo.emails[0],
+        phone: scrapedData.contactInfo.phones[0],
+        address: scrapedData.contactInfo.addresses[0],
+        contactName: scrapedData.contactInfo.contactNames[0],
+      });
+    }
+
+    // Save social media links
+    for (const social of scrapedData.socialMedia) {
+      await createSocialMediaLink(jobId, social.platform, social.url);
+    }
+
+    // Save headers and footers
+    for (const header of scrapedData.headers) {
+      await createHeaderFooter(jobId, "header", header.content);
+    }
+
+    for (const footer of scrapedData.footers) {
+      await createHeaderFooter(jobId, "footer", footer.content);
+    }
+
+    // Save to Google Drive if folder ID provided
+    if (googleDriveFolderId) {
+      const result = await saveScrapedDataToDrive(googleDriveFolderId, jobId, scrapedData);
+      driveFolderLink = result.folderLink;
+    }
+
+    // Update status to completed
+    await updateScrapingJobStatus(jobId, "completed");
+  } catch (error) {
+    errorMessage = error instanceof Error ? error.message : String(error);
+    throw error;
+  } finally {
+    // Log to Google Sheet if sheet ID provided
+    if (googleSheetId) {
+      try {
+        // Determine the status to log
+        const sheetStatus = errorMessage ? "SCRAPING_FAILED" : "SCRAPING_COMPLETED";
+
+        // Check if this is an update (rescrape) or new entry
+        const existingContent = await getScrapedContentByJobId(jobId);
+        if (existingContent) {
+          // Update existing row (rescrape case)
+          await updateScrapingResultsInSheet(
+            googleSheetId,
+            startUrl,
+            sheetStatus,
+            scrapedData,
+            driveFolderLink
+          );
+        } else {
+          // Append new row (first scrape)
+          await appendScrapingResultsToSheet(
+            googleSheetId,
+            startUrl,
             sheetStatus,
             scrapedData,
             driveFolderLink
