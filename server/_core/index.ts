@@ -7,6 +7,8 @@ import { registerOAuthRoutes } from "./oauth";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { initializeGoogleDrive } from "../googleDrive";
+import { initializeGoogleSheets } from "../googleSheets";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -28,6 +30,20 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 }
 
 async function startServer() {
+  // Initialize Google APIs with service account credentials
+  const serviceAccountJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if (serviceAccountJson) {
+    try {
+      initializeGoogleDrive(serviceAccountJson);
+      initializeGoogleSheets(serviceAccountJson);
+      console.log("[Google APIs] Successfully initialized Google Drive and Sheets");
+    } catch (error) {
+      console.warn("[Google APIs] Failed to initialize:", error instanceof Error ? error.message : String(error));
+    }
+  } else {
+    console.warn("[Google APIs] GOOGLE_SERVICE_ACCOUNT_JSON not configured. Google Drive and Sheets features will be unavailable.");
+  }
+
   const app = express();
   const server = createServer(app);
   // Configure body parser with larger size limit for file uploads
@@ -59,7 +75,14 @@ async function startServer() {
 
   server.listen(port, () => {
     console.log(`Server running on http://localhost:${port}/`);
+    const sheetId = process.env.GOOGLE_SHEET_ID;
+    if (sheetId) {
+      console.log("[Google Sheets] Default sheet ID configured for scraping results logging");
+    }
   });
 }
 
-startServer().catch(console.error);
+startServer().catch((error) => {
+  console.error("[Server] Failed to start:", error);
+  process.exit(1);
+});

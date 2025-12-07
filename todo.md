@@ -43,6 +43,8 @@
 - [x] Update scraper router to log results to sheet
 - [x] Add sheet ID parameter to API request (optional)
 - [x] Handle sheet validation and error cases
+- [x] Initialize Google APIs on server startup with service account
+- [x] Use default GOOGLE_SHEET_ID from environment secrets
 
 ## Testing
 - [ ] Write vitest tests for scraper utilities

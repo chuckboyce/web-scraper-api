@@ -35,6 +35,8 @@ export const scraperRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
+      // Use default sheet ID from environment if not provided
+      const googleSheetId = input.googleSheetId || process.env.GOOGLE_SHEET_ID;
       try {
         // Validate Google Drive folder ID if provided
         if (input.googleDriveFolderId) {
@@ -48,8 +50,8 @@ export const scraperRouter = router({
         }
 
         // Validate Google Sheet ID if provided
-        if (input.googleSheetId) {
-          const isValid = await validateSheetAccess(input.googleSheetId);
+        if (googleSheetId) {
+          const isValid = await validateSheetAccess(googleSheetId);
           if (!isValid) {
             throw new TRPCError({
               code: "BAD_REQUEST",
@@ -62,7 +64,7 @@ export const scraperRouter = router({
         const jobId = await createScrapingJob(ctx.user.id, input.url);
 
         // Start scraping in background (fire and forget)
-        scrapeAndSave(jobId, input.url, input.googleDriveFolderId, input.googleSheetId).catch((error) => {
+        scrapeAndSave(jobId, input.url, input.googleDriveFolderId, googleSheetId).catch((error) => {
           console.error(`Scraping failed for job ${jobId}:`, error);
           updateScrapingJobStatus(jobId, "failed", error instanceof Error ? error.message : String(error)).catch(console.error);
         });
@@ -194,6 +196,8 @@ export const scraperRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
+      // Use default sheet ID from environment if not provided
+      const googleSheetId = input.googleSheetId || process.env.GOOGLE_SHEET_ID;
       try {
         const job = await getScrapingJobById(input.jobId);
 
@@ -224,8 +228,8 @@ export const scraperRouter = router({
         }
 
         // Validate Google Sheet ID if provided
-        if (input.googleSheetId) {
-          const isValid = await validateSheetAccess(input.googleSheetId);
+        if (googleSheetId) {
+          const isValid = await validateSheetAccess(googleSheetId);
           if (!isValid) {
             throw new TRPCError({
               code: "BAD_REQUEST",
@@ -238,7 +242,7 @@ export const scraperRouter = router({
         await updateScrapingJobStatus(input.jobId, "pending");
 
         // Start scraping in background
-        scrapeAndSave(input.jobId, job.url, input.googleDriveFolderId, input.googleSheetId).catch((error) => {
+        scrapeAndSave(input.jobId, job.url, input.googleDriveFolderId, googleSheetId).catch((error) => {
           console.error(`Rescraping failed for job ${input.jobId}:`, error);
           updateScrapingJobStatus(input.jobId, "failed", error instanceof Error ? error.message : String(error)).catch(console.error);
         });
