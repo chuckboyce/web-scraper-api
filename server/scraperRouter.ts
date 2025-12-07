@@ -20,16 +20,13 @@ import {
 import { validateFolderAccess, saveScrapedDataToDrive } from "./googleDrive";
 import { validateSheetAccess, appendScrapingResultsToSheet, updateScrapingResultsInSheet } from "./googleSheets";
 import { scrapeWebsite } from "./scraper";
-import { protectedProcedure, apiKeyProcedure, router } from "./_core/trpc";
-
-// Create a combined procedure that works with both OAuth and API key auth
-const authenticatedProcedure = protectedProcedure;
+import { protectedProcedure, sharedSecretProcedure, router } from "./_core/trpc";
 
 export const scraperRouter = router({
   /**
-   * Submit a URL for scraping (supports both OAuth and API key auth)
+   * Submit a URL for scraping (supports both OAuth and shared secret auth)
    */
-  submitScrape: authenticatedProcedure
+  submitScrape: protectedProcedure
     .input(
       z.object({
         url: z.string().url("Invalid URL"),

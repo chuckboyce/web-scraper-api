@@ -2,7 +2,6 @@ import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from '@shared/const';
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
-import { validateApiKey } from "../apiKey";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
@@ -46,43 +45,51 @@ export const adminProcedure = t.procedure.use(
 );
 
 /**
- * API key authenticated procedure for external applications
- * Validates API key from Authorization header
+ * Shared secret authenticated procedure for external applications
+ * Validates shared secret from Authorization header
  */
-export const apiKeyProcedure = t.procedure.use(
+export const sharedSecretProcedure = t.procedure.use(
   t.middleware(async opts => {
     const { ctx, next } = opts;
 
-    // Extract API key from Authorization header
+    // Extract shared secret from Authorization header
     const authHeader = ctx.req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       throw new TRPCError({
         code: "UNAUTHORIZED",
-        message: "Missing or invalid Authorization header. Use 'Bearer <api-key>'",
+        message: "Missing or invalid Authorization header. Use 'Bearer <shared-secret>'",
       });
     }
 
-    const apiKey = authHeader.substring(7); // Remove "Bearer " prefix
+    const providedSecret = authHeader.substring(7); // Remove "Bearer " prefix
+    const expectedSecret = process.env.SCRAPER_API_SECRET;
 
-    // Validate the API key
-    const userId = await validateApiKey(apiKey);
-    if (!userId) {
+    if (!expectedSecret) {
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "API secret not configured on server",
+      });
+    }
+
+    // Validate the shared secret
+    if (providedSecret !== expectedSecret) {
       throw new TRPCError({
         code: "UNAUTHORIZED",
-        message: "Invalid or expired API key",
+        message: "Invalid shared secret",
       });
     }
 
-    // Create a synthetic user context for API key auth
+    // Create a synthetic user context for shared secret auth
+    // Use a special ID (0) to indicate this is external API access
     return next({
       ctx: {
         ...ctx,
         user: {
-          id: userId,
-          openId: `api-key-user-${userId}`,
+          id: 0,
+          openId: "external-api-user",
           email: null,
-          name: null,
-          loginMethod: "api-key",
+          name: "External API",
+          loginMethod: "shared-secret",
           role: "user",
           createdAt: new Date(),
           updatedAt: new Date(),

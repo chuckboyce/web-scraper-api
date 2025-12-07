@@ -52,13 +52,13 @@
 - [ ] Format social media links for Socials column
 - [ ] Handle Folder Link from Google Drive upload
 
-## API Key Authentication
-- [x] Add api_keys table to database schema
-- [x] Create API key generation utility
-- [x] Create API key validation middleware
-- [x] Create public procedures that accept API key authentication
-- [x] Add endpoints to generate/revoke API keys
-- [x] Document API key usage
+## Shared Secret Authentication
+- [x] Remove API key system (tables, utilities, routers)
+- [x] Create shared secret validation middleware
+- [x] Create public procedures that accept shared secret authentication
+- [x] Add SCRAPER_API_SECRET environment variable
+- [x] Update scraperRouter to support shared secret
+- [x] Document shared secret usage
 
 ## Testing
 - [ ] Write vitest tests for scraper utilities
