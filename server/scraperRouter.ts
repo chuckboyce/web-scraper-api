@@ -25,7 +25,7 @@ import { protectedProcedure, sharedSecretProcedure, router } from "./_core/trpc"
 
 export const scraperRouter = router({
   /**
-   * Submit a URL for scraping (supports both OAuth and shared secret auth)
+   * Submit a URL for scraping (OAuth authenticated - for dashboard)
    */
   submitScrape: protectedProcedure
     .input(
@@ -62,6 +62,65 @@ export const scraperRouter = router({
         }
 
         // Create scraping job
+        const jobId = await createScrapingJob(ctx.user.id, input.url);
+
+        // Start scraping in background (fire and forget)
+        scrapeAndSave(jobId, input.url, input.googleDriveFolderId, googleSheetId).catch((error) => {
+          console.error(`Scraping failed for job ${jobId}:`, error);
+          updateScrapingJobStatus(jobId, "failed", error instanceof Error ? error.message : String(error)).catch(console.error);
+        });
+
+        return {
+          jobId,
+          status: "pending",
+          message: "Scraping job submitted successfully",
+        };
+      } catch (error) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: error instanceof Error ? error.message : "Failed to submit scraping job",
+        });
+      }
+    }),
+
+  /**
+   * Submit a URL for scraping (Shared secret authenticated - for external apps)
+   */
+  submitScrapePublic: sharedSecretProcedure
+    .input(
+      z.object({
+        url: z.string().url("Invalid URL"),
+        googleDriveFolderId: z.string().optional(),
+        googleSheetId: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      // Use default sheet ID from environment if not provided
+      const googleSheetId = input.googleSheetId || process.env.GOOGLE_SHEET_ID;
+      try {
+        // Validate Google Drive folder ID if provided
+        if (input.googleDriveFolderId) {
+          const isValid = await validateFolderAccess(input.googleDriveFolderId);
+          if (!isValid) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Invalid or inaccessible Google Drive folder ID",
+            });
+          }
+        }
+
+        // Validate Google Sheet ID if provided
+        if (googleSheetId) {
+          const isValid = await validateSheetAccess(googleSheetId);
+          if (!isValid) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Invalid or inaccessible Google Sheet ID",
+            });
+          }
+        }
+
+        // Create scraping job (use ctx.user.id which is 0 for external API)
         const jobId = await createScrapingJob(ctx.user.id, input.url);
 
         // Start scraping in background (fire and forget)
@@ -227,6 +286,77 @@ export const scraperRouter = router({
           throw new TRPCError({
             code: "FORBIDDEN",
             message: "You do not have access to this scraping job",
+          });
+        }
+
+        await deleteScrapingJob(input.jobId);
+
+        return {
+          success: true,
+          message: "Scraping job deleted successfully",
+        };
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: error instanceof Error ? error.message : "Failed to delete scraping job",
+        });
+      }
+    }),
+
+  /**
+   * Get scraping results by job ID (Shared secret authenticated - for external apps)
+   */
+  getResultsPublic: sharedSecretProcedure
+    .input(z.object({ jobId: z.number() }))
+    .query(async ({ input }) => {
+      try {
+        const job = await getScrapingJobById(input.jobId);
+
+        if (!job) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Scraping job not found",
+          });
+        }
+
+        // Get all related data
+        const content = await getScrapedContentByJobId(input.jobId);
+        const images = await getScrapedImagesByJobId(input.jobId);
+        const contactInfo = await getContactInfoByJobId(input.jobId);
+        const headerFooters = await getHeaderFootersByJobId(input.jobId);
+        const socialMedia = await getSocialMediaLinksByJobId(input.jobId);
+
+        return {
+          job,
+          content,
+          images,
+          contactInfo,
+          headerFooters,
+          socialMedia,
+        };
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: error instanceof Error ? error.message : "Failed to get scraping results",
+        });
+      }
+    }),
+
+  /**
+   * Delete a scraping job (Shared secret authenticated - for external apps)
+   */
+  deleteJobPublic: sharedSecretProcedure
+    .input(z.object({ jobId: z.number() }))
+    .mutation(async ({ input }) => {
+      try {
+        const job = await getScrapingJobById(input.jobId);
+
+        if (!job) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Scraping job not found",
           });
         }
 
